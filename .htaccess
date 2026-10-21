@@ -1,0 +1,4 @@
+Options -Indexes
+<FilesMatch "^(README\.md|config\.example\.php|schema\.sql|.*\.(?:sqlite|log|env))$">
+    Require all denied
+</FilesMatch>
