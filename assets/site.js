@@ -2,6 +2,16 @@
 const SERVER_ADDRESS = '82.153.202.217:19132';
 const toast = document.getElementById('toast');
 let toastTimer;
+document.querySelectorAll('[data-launch-game]').forEach(button => {
+  button.addEventListener('click', () => {
+    notify('Opening Minecraft Bedrock. If it does not open, copy the server address and add it in Minecraft.');
+    try {
+      window.location.assign(`minecraft://?addExternalServer=GoldCraft%7C${SERVER_ADDRESS}`);
+    } catch {
+      notify('Minecraft could not be opened. Copy the server address and add it in Minecraft Bedrock.');
+    }
+  });
+});
 function notify(message) {
   toast.textContent = message;
   toast.hidden = false;
@@ -31,14 +41,16 @@ async function fetchServerStatus() {
     document.getElementById('status-dot').dataset.state = online ? 'online' : 'offline';
     document.getElementById('stat-state').textContent = online ? 'Online' : 'Offline';
     document.getElementById('stat-players').textContent = players ?? (online ? '—' : '0');
-    document.getElementById('online-count').textContent = online ? (players === null ? 'Player count unavailable' : `${players} ${players === 1 ? 'player' : 'players'} online`) : 'Server is offline';
+    document.getElementById('online-count').textContent = players ?? (online ? '—' : '0');
+    document.getElementById('online-label').textContent = online ? (players === null ? 'PLAYER COUNT UNAVAILABLE' : 'PLAYERS ONLINE') : 'SERVER OFFLINE';
     document.getElementById('status-description').textContent = online ? 'Your adventure is one click away' : 'Check back soon for your next adventure';
   } catch {
     document.getElementById('server-status').textContent = 'GOLDCRAFT NETWORK / STATUS UNKNOWN';
     document.getElementById('status-dot').dataset.state = 'unknown';
     document.getElementById('stat-state').textContent = 'Unknown';
     document.getElementById('stat-players').textContent = '—';
-    document.getElementById('online-count').textContent = 'Player count unavailable';
+    document.getElementById('online-count').textContent = '—';
+    document.getElementById('online-label').textContent = 'PLAYER COUNT UNAVAILABLE';
     document.getElementById('status-description').textContent = 'Status service could not be reached';
   } finally { checking = false; }
 }

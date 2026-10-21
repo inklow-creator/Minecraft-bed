@@ -15,9 +15,20 @@ BASE = os.environ.get('TEST_BASE', 'http://127.0.0.1:8081')
 assert urllib.parse.urlsplit(BASE).hostname in ('localhost', '127.0.0.1'), 'Local disposable tests only'
 
 
+class RedirectRecorder(urllib.request.HTTPRedirectHandler):
+    def __init__(self):
+        self.requests = []
+
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        redirected = super().redirect_request(request, response, code, message, headers, new_url)
+        self.requests.append((request.get_method(), code, redirected.get_method()))
+        return redirected
+
+
 class Browser:
     def __init__(self):
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.redirects = RedirectRecorder()
+        self.opener = urllib.request.build_opener(self.redirects, urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
     def request(self, path, data=None):
         body = urllib.parse.urlencode(data).encode() if data is not None else None
@@ -91,6 +102,14 @@ assert code == 200
 _, _, url = owner.request('dashboard.php')
 assert url.endswith('login.php')
 print('PASS: owner role escalation blocked and logout clears access')
+
+failed = Browser()
+code, html, url = failed.login('does_not_exist', 'wrong-password')
+assert code == 200 and url.endswith('login.php') and 'Invalid username or password.' in html
+assert ('POST', 303, 'GET') in failed.redirects.requests
+code, html, _ = failed.request('login.php')
+assert code == 200 and 'Invalid username or password.' not in html
+print('PASS: failed login redirects to GET; refresh consumes no password resubmission')
 
 attacker = Browser()
 statuses = [attacker.login('does_not_exist', 'wrong-password')[0] for _ in range(11)]

@@ -1,20 +1,47 @@
 <?php
 declare(strict_types=1);
 
+final class StaffSetupException extends RuntimeException {}
+
+function staff_setup_error(Throwable $error, string $stage): string {
+    // Only fixed, public-safe messages leave the backend. Never expose SQL,
+    // exception messages, credentials, filesystem paths or stack traces.
+    if ($error instanceof StaffSetupException) return match ($error->getMessage()) {
+        'CONFIG_MISSING' => 'CONFIG_MISSING: Private configuration was not found. Place config.php in goldcraft-private above the public document root; editing config.example.php does not configure the site.',
+        'CONFIG_INVALID' => 'CONFIG_INVALID: The private configuration must return an array containing database host, name, user and password.',
+        'MYSQL_DRIVER_MISSING' => 'MYSQL_DRIVER_MISSING: Enable the PDO MySQL extension in your hosting PHP settings.',
+        default => 'CONFIG_INVALID: Check the private PHP configuration file.',
+    };
+    if ($error instanceof PDOException) {
+        $driverCode = (int)($error->errorInfo[1] ?? 0);
+        if ($driverCode === 1045) return 'DB_ACCESS_DENIED: Check the database username and password in the private configuration.';
+        if ($driverCode === 1049) return 'DB_NAME_INVALID: Check the selected database name in the private configuration.';
+        if (in_array($driverCode, [1146, 1054], true)) return 'DB_SCHEMA_MISSING: Import database/schema.sql into the selected database. Creating only the users table is not enough.';
+    }
+    if ($stage === 'login_lock') return 'LOGIN_LOCK_UNAVAILABLE: The database could not provide the login lock. Ask your hosting provider whether GET_LOCK is supported.';
+    if ($stage === 'configuration') return 'DB_CONNECTION_FAILED: Check the private config location, PHP syntax, database host and database access from this hosting account.';
+    return 'LOGIN_DATABASE_ERROR: Check the database schema and database user permissions.';
+}
+
 function config(): array {
     static $config;
     if (isset($config)) return $config;
     $root = $_SERVER['DOCUMENT_ROOT'] ?? '';
     $path = getenv('GOLDCRAFT_CONFIG') ?: ($root ? dirname($root) . '/goldcraft-private/config.php' : '');
-    if (!$path || !is_file($path)) throw new RuntimeException('Private configuration is missing. Follow README.md.');
-    $config = require $path;
-    if (!is_array($config)) throw new RuntimeException('Invalid private configuration.');
+    if (!$path || !is_file($path) || !is_readable($path)) throw new StaffSetupException('CONFIG_MISSING');
+    $loaded = require $path;
+    if (!is_array($loaded) || !is_array($loaded['database'] ?? null)) throw new StaffSetupException('CONFIG_INVALID');
+    foreach (['host', 'name', 'user', 'password'] as $field) {
+        if (!isset($loaded['database'][$field]) || !is_string($loaded['database'][$field])) throw new StaffSetupException('CONFIG_INVALID');
+    }
+    $config = $loaded;
     return $config;
 }
 
 function db(): PDO {
     static $db;
     if (isset($db)) return $db;
+    if (!class_exists('PDO') || !in_array('mysql', PDO::getAvailableDrivers(), true)) throw new StaffSetupException('MYSQL_DRIVER_MISSING');
     $c = config()['database'];
     $db = new PDO('mysql:host=' . $c['host'] . ';dbname=' . $c['name'] . ';charset=utf8mb4', $c['user'], $c['password'], [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,

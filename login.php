@@ -1,50 +1,82 @@
 <?php
 require __DIR__ . '/app/bootstrap.php';
 secure_session();
-$error = '';
+$error = $_SESSION['login_error'] ?? '';
+$status = $_SESSION['login_status'] ?? 200;
+unset($_SESSION['login_error'], $_SESSION['login_status']);
+$stage = 'configuration';
 try {
-    if (current_user()) { header('Location: dashboard.php'); exit; }
+    if (current_user()) { header('Location: dashboard.php', true, 303); exit; }
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        csrf();
-        $username = trim((string)($_POST['username'] ?? ''));
-        $password = (string)($_POST['password'] ?? '');
-        $ip = hash('sha256', $_SERVER['REMOTE_ADDR'] ?? 'unknown');
-        // Serialize attempts for this IP, including concurrent requests.
-        $lock = db()->prepare('SELECT GET_LOCK(?, 5)');
-        $lock->execute(['gc_login_' . substr($ip, 0, 40)]);
-        if ((int)$lock->fetchColumn() !== 1) throw new RuntimeException('Please try again shortly.');
-        try {
-            $q = db()->prepare('SELECT COUNT(*) FROM login_attempts WHERE ip_hash = ? AND attempted_at > UTC_TIMESTAMP() - INTERVAL 15 MINUTE');
-            $q->execute([$ip]);
-            if ((int)$q->fetchColumn() >= 10) {
-                http_response_code(429);
-                $error = 'Too many attempts. Try again in 15 minutes.';
+        if (!is_string($_POST['csrf'] ?? null) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
+            $error = 'Your session changed. Reload the page and try again.';
+            $status = 403;
+        } else {
+            $username = trim((string)($_POST['username'] ?? ''));
+            $password = (string)($_POST['password'] ?? '');
+            $ip = hash('sha256', $_SERVER['REMOTE_ADDR'] ?? 'unknown');
+            $connection = db();
+            $stage = 'schema';
+            // Check the required tables before attempting authentication.
+            foreach (['users', 'login_attempts', 'audit_log'] as $table) {
+                $connection->query('SELECT 1 FROM ' . $table . ' LIMIT 0');
+            }
+            $stage = 'login_lock';
+            $lockName = 'gc_login_' . substr($ip, 0, 40);
+            $lock = $connection->prepare('SELECT GET_LOCK(?, 5)');
+            $lock->execute([$lockName]);
+            if ((int)$lock->fetchColumn() !== 1) {
+                $error = 'Login is busy. Please try again shortly.';
+                $status = 503;
             } else {
-                $q = db()->prepare('INSERT INTO login_attempts (ip_hash) VALUES (?)');
-                $q->execute([$ip]);
-                $q = db()->prepare('SELECT id, password_hash, active FROM users WHERE username = ?');
-                $q->execute([substr($username, 0, 32)]);
-                $user = $q->fetch();
-                $valid = password_verify(substr($password, 0, 72), $user['password_hash'] ?? '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.');
-                if ($valid && $user && $user['active'] && strlen($password) <= 72 && strlen($username) <= 32) {
-                    session_regenerate_id(true);
-                    $_SESSION = ['user_id' => $user['id'], 'csrf' => bin2hex(random_bytes(32)), 'created' => time(), 'last_seen' => time()];
-                    header('Location: dashboard.php');
-                } else {
-                    $error = 'Invalid username or password.';
+                try {
+                    $stage = 'authentication';
+                    $q = $connection->prepare('SELECT COUNT(*) FROM login_attempts WHERE ip_hash = ? AND attempted_at > UTC_TIMESTAMP() - INTERVAL 15 MINUTE');
+                    $q->execute([$ip]);
+                    if ((int)$q->fetchColumn() >= 10) {
+                        $status = 429;
+                        $error = 'Too many attempts. Try again in 15 minutes.';
+                    } else {
+                        $q = $connection->prepare('INSERT INTO login_attempts (ip_hash) VALUES (?)');
+                        $q->execute([$ip]);
+                        $q = $connection->prepare('SELECT id, password_hash, active FROM users WHERE username = ?');
+                        $q->execute([substr($username, 0, 32)]);
+                        $user = $q->fetch();
+                        $valid = password_verify(substr($password, 0, 72), $user['password_hash'] ?? '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.');
+                        if ($valid && $user && $user['active'] && strlen($password) <= 72 && strlen($username) <= 32) {
+                            session_regenerate_id(true);
+                            $_SESSION = ['user_id' => $user['id'], 'csrf' => bin2hex(random_bytes(32)), 'created' => time(), 'last_seen' => time()];
+                        } else {
+                            $error = 'Invalid username or password.';
+                        }
+                    }
+                    $connection->exec('DELETE FROM login_attempts WHERE attempted_at < UTC_TIMESTAMP() - INTERVAL 1 DAY');
+                } finally {
+                    $q = $connection->prepare('SELECT RELEASE_LOCK(?)');
+                    $q->execute([$lockName]);
                 }
             }
-            db()->exec('DELETE FROM login_attempts WHERE attempted_at < UTC_TIMESTAMP() - INTERVAL 1 DAY');
-        } finally {
-            $q = db()->prepare('SELECT RELEASE_LOCK(?)');
-            $q->execute(['gc_login_' . substr($ip, 0, 40)]);
         }
-        if (isset($_SESSION['user_id'])) exit;
     }
 } catch (Throwable $ex) {
-    http_response_code(503);
-    $error = 'Staff access is not ready. The owner needs to finish the database configuration.';
+    $status = 503;
+    $error = staff_setup_error($ex, $stage);
 }
+// POST/Redirect/GET applies to successes AND failures, including setup errors.
+// Refreshing the resulting GET never resubmits a password or login attempt.
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $destination = 'login.php';
+    if (!$error && isset($_SESSION['user_id'])) {
+        $destination = 'dashboard.php';
+    } else {
+        $_SESSION['login_error'] = $error;
+        $_SESSION['login_status'] = $status;
+    }
+    session_write_close();
+    header('Location: ' . $destination, true, 303);
+    exit;
+}
+http_response_code($status);
 ?>
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Staff login · GoldCraft</title><link rel="stylesheet" href="assets/site.css"></head>

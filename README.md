@@ -109,4 +109,23 @@ The built-in PHP server is for local testing only; it does not enforce Apache `.
 
 The landing page uses optional Google Poppins fonts, a bundled Press Start 2P pixel font (license in `assets/fonts/OFL-PressStart2P.txt`), original local SVG character illustrations, an Unsplash shader background and mcstatus.io status checks. External assets have local visual fallbacks; a failed status query displays **Unknown**, not **Offline**. Clipboard copy needs HTTPS or localhost and falls back to displaying the address if access is denied. The private workspace uses only local CSS and system fonts.
 
+## Login troubleshooting
+
+Every login POST redirects to a GET, including failed passwords, rate limits and setup errors. Refreshing that result does not resubmit the form. After deploying this update, open `login.php` directly once to leave any old POST result in your browser history.
+
+Setup failures show a fixed diagnostic code without exposing credentials, SQL or filesystem paths:
+
+| Code | Check |
+| --- | --- |
+| `CONFIG_MISSING` | The app reads the private `goldcraft-private/config.php` above the document root, not `config.example.php` in the repository. Check file location and readability. |
+| `CONFIG_INVALID` | The PHP file must `return` the configuration array, including the nested `database` fields. |
+| `MYSQL_DRIVER_MISSING` | Enable PDO MySQL in the hosting PHP settings. |
+| `DB_ACCESS_DENIED` | Check the database username, password and grants in the private config. |
+| `DB_NAME_INVALID` | Select `b7_40488591_goldbedrock` in the private config. |
+| `DB_SCHEMA_MISSING` | Import the complete schema, including `login_attempts` and `audit_log`, not only `users`. |
+| `LOGIN_LOCK_UNAVAILABLE` | Ask the host whether MySQL `GET_LOCK` is available. Authentication remains blocked if the rate-limit lock cannot be acquired safely. |
+| `DB_CONNECTION_FAILED` | Check config PHP syntax, database hostname and hosting network access. |
+
+`Invalid username or password` means the login ran but did not authenticate the account. If you inserted a user manually in phpMyAdmin, `password_hash` must contain the output of PHP `password_hash()` as described above, **never the plaintext password, an MD5/SHA hash, or the literal example placeholder**. Set `active` to `1` and use a valid role. A database connection/setup error is separate from an incorrect account password. Do not send credentials or full config contents when asking for help; the diagnostic code and config location are sufficient to start.
+
 For the disposable integration suite, seed a fresh local database and owner, start PHP as above, then run `TEST_BASE=http://127.0.0.1:8081 TEST_OWNER_USER=TestOwner TEST_OWNER_PASSWORD=... python3 tests/integration.py`. Never point the suite at production: it creates accounts, revokes access and exercises rate limits.
