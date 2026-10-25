@@ -10,15 +10,15 @@ PHP 8.2+ with PDO MySQL, cURL and sessions, MySQL 5.7+/MariaDB 10.2+, and HTTPS.
 
 In your hosting phpMyAdmin, select **`b7_40488591_goldbedrock`**, then import [`database/schema.sql`](database/schema.sql). This creates `users`, `login_attempts`, and `audit_log`; it does not delete existing tables or create accounts. Do not import into your other databases. Re-importing preserves existing data.
 
-## 2. Store credentials outside the website
+## 2. Configure the site
 
-Copy `config.example.php` to `goldcraft-private/config.php` **above your document root**. For example:
+Copy `config.example.php` to **`config.php` beside `login.php`**, inside `htdocs/mine`. Keep its `GOLDCRAFT_INTERNAL` guard and deploy the root `.htaccess`, which denies direct requests to both configuration files. For example:
 
 ```text
-/your-host-account/
-  goldcraft-private/config.php    # private; never upload to Git
-  htdocs/                        # public document root
+htdocs/
     mine/
+      config.php                 # real credentials; ignored by Git
+      .htaccess                  # blocks direct config access
       index.html
       login.php
       dashboard.php
@@ -27,7 +27,7 @@ Copy `config.example.php` to `goldcraft-private/config.php` **above your documen
       app/
 ```
 
-The app defaults to `dirname($_SERVER['DOCUMENT_ROOT']) . '/goldcraft-private/config.php'`. If your hosting provides environment variables, set `GOLDCRAFT_CONFIG` to another **absolute private path** instead. Confirm the actual document root with your hosting provider; do not place credentials in a public directory. If the host cannot store a private file outside the document root or set a private configuration path, deploy the staff backend on the VPS instead. Do not work around this by embedding secrets in HTML or JavaScript.
+The app reads `config.php` relative to its own project directory, so it works when installed in `/mine` regardless of the document-root setting. If your hosting provides environment variables, `GOLDCRAFT_CONFIG` can override this with another absolute configuration path. Direct access to `config.php` must return 403 or 404. Never embed credentials in HTML or JavaScript or commit the real config; updating the application must preserve the existing config.
 
 The example already selects these settings:
 
@@ -117,7 +117,7 @@ Setup failures show a fixed diagnostic code without exposing credentials, SQL or
 
 | Code | Check |
 | --- | --- |
-| `CONFIG_MISSING` | The app reads the private `goldcraft-private/config.php` above the document root, not `config.example.php` in the repository. Check file location and readability. |
+| `CONFIG_MISSING` | Put the real `config.php` beside `login.php` in `htdocs/mine`. Editing `config.example.php` does not configure the site. Check readability and any `GOLDCRAFT_CONFIG` override. |
 | `CONFIG_INVALID` | The PHP file must `return` the configuration array, including the nested `database` fields. |
 | `MYSQL_DRIVER_MISSING` | Enable PDO MySQL in the hosting PHP settings. |
 | `DB_ACCESS_DENIED` | Check the database username, password and grants in the private config. |

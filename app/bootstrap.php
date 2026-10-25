@@ -2,12 +2,13 @@
 declare(strict_types=1);
 
 final class StaffSetupException extends RuntimeException {}
+defined('GOLDCRAFT_INTERNAL') || define('GOLDCRAFT_INTERNAL', true);
 
 function staff_setup_error(Throwable $error, string $stage): string {
     // Only fixed, public-safe messages leave the backend. Never expose SQL,
     // exception messages, credentials, filesystem paths or stack traces.
     if ($error instanceof StaffSetupException) return match ($error->getMessage()) {
-        'CONFIG_MISSING' => 'CONFIG_MISSING: Private configuration was not found. Place config.php in goldcraft-private above the public document root; editing config.example.php does not configure the site.',
+        'CONFIG_MISSING' => 'CONFIG_MISSING: Configuration was not found. Create config.php in the site directory; editing config.example.php does not configure the site.',
         'CONFIG_INVALID' => 'CONFIG_INVALID: The private configuration must return an array containing database host, name, user and password.',
         'MYSQL_DRIVER_MISSING' => 'MYSQL_DRIVER_MISSING: Enable the PDO MySQL extension in your hosting PHP settings.',
         default => 'CONFIG_INVALID: Check the private PHP configuration file.',
@@ -26,8 +27,7 @@ function staff_setup_error(Throwable $error, string $stage): string {
 function config(): array {
     static $config;
     if (isset($config)) return $config;
-    $root = $_SERVER['DOCUMENT_ROOT'] ?? '';
-    $path = getenv('GOLDCRAFT_CONFIG') ?: ($root ? dirname($root) . '/goldcraft-private/config.php' : '');
+    $path = getenv('GOLDCRAFT_CONFIG') ?: dirname(__DIR__) . '/config.php';
     if (!$path || !is_file($path) || !is_readable($path)) throw new StaffSetupException('CONFIG_MISSING');
     $loaded = require $path;
     if (!is_array($loaded) || !is_array($loaded['database'] ?? null)) throw new StaffSetupException('CONFIG_INVALID');

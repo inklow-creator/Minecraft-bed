@@ -1,5 +1,6 @@
 <?php
-// Copy OUTSIDE the public document root; never put a real password in Git.
+// Copy to config.php beside login.php. Keep .htaccess protection; never put real credentials in Git.
+if (!defined('GOLDCRAFT_INTERNAL')) { http_response_code(404); exit; }
 return [
     'database' => [
         'host' => 'sql104.byethost7.com',
