@@ -20,12 +20,31 @@
   const set = (key, value) => document.querySelectorAll(`[data-live="${key}"]`).forEach(el => { el.textContent = value; });
   const bytes = n => n == null ? '—' : (n / 1048576).toFixed(1) + ' MiB';
   const consoleBox = document.querySelector('[data-console]');
+  let sessionExpired = false;
+  const expireSession = () => {
+    if (sessionExpired) return;
+    sessionExpired = true;
+    set('state', 'Sign in required');
+    ['cpu','memory','disk','network','uptime'].forEach(key => set(key,'—'));
+    note.textContent = 'Your staff session expired. Sign in again before using server controls.';
+    if (consoleBox) consoleBox.textContent = 'Your staff session expired. Sign in again to reconnect.';
+    document.querySelectorAll('form[method="post"] button').forEach(button => { button.disabled = true; });
+    const notice = document.createElement('div');
+    notice.className = 'gc-notice gc-notice-error'; notice.setAttribute('role','alert');
+    notice.append('Your staff session expired. ');
+    const link = document.createElement('a'); link.href = 'login.php'; link.textContent = 'Sign in again →';
+    notice.append(link); hub.before(notice);
+    const connection = document.querySelector('[data-connection-label]');
+    if (connection) { connection.textContent = 'Sign in required'; connection.closest('.gc-connection').classList.remove('is-connected'); }
+  };
   async function poll(consoleOnly = false) {
+    if (sessionExpired) return;
     if (document.hidden) { setTimeout(() => poll(consoleOnly), 5000); return; }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20000);
     try {
       const response = await fetch(`panel-live.php?server=${encodeURIComponent(server)}${consoleOnly ? '&console=1' : ''}`, {signal:controller.signal,cache:'no-store',credentials:'same-origin'});
+      if (response.status === 401) { expireSession(); return; }
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Connection unavailable');
       if (consoleOnly) {
@@ -46,9 +65,10 @@
         note.textContent = `Live · ${new Date(data.checked_at).toLocaleTimeString('en-US', {timeZone:'Asia/Riyadh',hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true})}${['starting','stopping'].includes(data.state) ? ((r.uptime || 0) > 120000 ? ' · Transition delayed: check the panel startup detection and stop command.' : ' · Waiting for Pterodactyl to confirm the transition.') : ''}`;
       }
     } catch (error) {
-      if (consoleOnly) consoleBox.textContent = 'This hosting server cannot reach the live console endpoint. Use Open Pterodactyl below for console output. Status and power controls remain available here.';
+      if (sessionExpired) return;
+      if (consoleOnly) consoleBox.textContent = 'Live console connection unavailable. Use Open Pterodactyl below to view server output.';
       else {set('state','Unavailable');['cpu','memory','disk','network','uptime'].forEach(k=>set(k,'—'));note.textContent='Live status unavailable. Retrying…';hub.dataset.state='unavailable';const connection=document.querySelector('[data-connection-label]');if(connection){connection.textContent='Unavailable';connection.closest('.gc-connection').classList.remove('is-connected');}}
-    } finally { clearTimeout(timeout);setTimeout(()=>poll(consoleOnly),consoleOnly ? 12000 : 5000); }
+    } finally { clearTimeout(timeout);if (!sessionExpired) setTimeout(()=>poll(consoleOnly),consoleOnly ? 12000 : 5000); }
   }
   poll(); if (consoleBox) poll(true);
 })();
