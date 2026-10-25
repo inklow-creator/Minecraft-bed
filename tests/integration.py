@@ -64,12 +64,12 @@ for path, title in [('dashboard.php', 'Overview'), ('controls.php', 'Server cont
     page_code, page_html, page_url = owner.request(path)
     assert page_code == 200 and page_url.endswith(path)
     assert '<title>' + title + ' · GoldCraft</title>' in page_html
-    assert 'href="' + path + '" aria-current="page"' in page_html
+    if path != 'console.php': assert 'href="' + path + '" aria-current="page"' in page_html
 assert 'name="action" value="power"' not in html and 'name="action" value="create_user"' not in html
 _, controls, _ = owner.request('controls.php')
 assert 'disabled' in controls and 'Start server' in controls
 _, connection, _ = owner.request('connection.php')
-assert 'Client API key' in connection and 'YOUR_CLIENT_API_KEY' in connection
+assert 'Client API key' in connection and 'YOUR_CLIENT_API_KEY' not in connection and 'Built for your team' in connection
 print('PASS: separate page routes, active navigation, disconnected controls, and connection guide')
 csrf = token(html)
 code, _, _ = owner.request('dashboard.php', {'csrf': 'bad', 'action': 'power', 'signal': 'start'})

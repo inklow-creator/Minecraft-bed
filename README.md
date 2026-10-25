@@ -139,3 +139,7 @@ For the disposable integration suite, seed a fresh local database and owner, sta
 ### Delayed power transitions
 
 An accepted power request only confirms delivery. If Starting persists while uptime increases, check the egg’s startup completion marker against the actual console output. If Stop/Restart remains Stopping, check the egg’s stop command against the server software. Correct the egg in Pterodactyl administration; do not mask its state in GoldCraft or automatically force-kill a server.
+
+### Workspace preferences
+
+The top server selector switches immediately and labels each server with its default allocation port, read from Pterodactyl and cached in the session for five minutes. The sidebar contains workspace pages; the selected server has Control room and Activity tabs. Light/dark themes are saved in browser local storage, and dark mode retains the original olive/gold palette. Displayed activity timestamps and live-check times use Riyadh time in a 12-hour format. The Connection page shows status and informational checks without setup instructions.
