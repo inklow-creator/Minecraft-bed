@@ -70,11 +70,13 @@ Never use an online password-hashing website. Do not upload `tools/` to the publ
 
 ## 4. Upload and sign in
 
-Upload `index.html`, `assets/`, `app/` (including its `.htaccess`), `login.php`, `logout.php`, `dashboard.php`, and the root `.htaccess` to your website directory. Keep `database/`, `tools/`, `tests/`, Git metadata, README and config examples off the public host. Root and directory deny rules are included as defense in depth for Apache. Do not assume Apache rules protect other web servers.
+Upload `index.html`, `assets/`, `app/` (including its `.htaccess`), `login.php`, `logout.php`, `dashboard.php`, `controls.php`, `console.php`, `activity.php`, `staff.php`, `connection.php`, and the root `.htaccess` to your website directory. Preserve the real `config.php`. Keep `database/`, `tools/`, `tests/`, Git metadata, README and config examples off the public host. Root and directory deny rules are included as defense in depth for Apache. Do not assume Apache rules protect other web servers.
 
 Open `login.php` over **HTTPS**. Non-local HTTP staff requests are rejected. For a reverse proxy, configure your web server to report HTTPS accurately; the application intentionally does not trust arbitrary forwarded headers. PHP sessions expire after 30 minutes of inactivity or 8 hours total. Rechecking the account on every request makes revocation effective on the next request. Login allows at most 10 attempts per source IP per 15 minutes; users behind the same IP share that limit.
 
 ## 5. Connect Pterodactyl
+
+The owner can open `connection.php` for a three-step setup guide, configuration checklist and read-only live verification. API keys are never displayed there. Each workspace section has a dedicated route: Overview (`dashboard.php`), Server controls (`controls.php`), Console (`console.php`), Activity log (`activity.php`), Staff accounts (`staff.php`) and Connection (`connection.php`). The last three privileged destinations (Console, Staff accounts, Connection) enforce owner permissions on direct requests, not only navigation visibility. Activity log is available to all staff. Forms redirect back to their own page after submission.
 
 In the private config, fill in:
 

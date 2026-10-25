@@ -59,7 +59,18 @@ owner = Browser()
 code, html, url = owner.login(os.environ['TEST_OWNER_USER'], os.environ['TEST_OWNER_PASSWORD'])
 assert code == 200 and url.endswith('dashboard.php')
 assert 'Pterodactyl is not connected' in html and 'Staff accounts' in html
-assert 'disabled' in html and 'Unavailable' in html
+assert 'Unavailable' in html
+for path, title in [('dashboard.php', 'Overview'), ('controls.php', 'Server controls'), ('console.php', 'Console'), ('activity.php', 'Activity log'), ('staff.php', 'Staff accounts'), ('connection.php', 'Connection')]:
+    page_code, page_html, page_url = owner.request(path)
+    assert page_code == 200 and page_url.endswith(path)
+    assert '<title>' + title + ' · GoldCraft</title>' in page_html
+    assert 'href="' + path + '" aria-current="page"' in page_html
+assert 'name="action" value="power"' not in html and 'name="action" value="create_user"' not in html
+_, controls, _ = owner.request('controls.php')
+assert 'disabled' in controls and 'Start server' in controls
+_, connection, _ = owner.request('connection.php')
+assert 'Client API key' in connection and 'YOUR_CLIENT_API_KEY' in connection
+print('PASS: separate page routes, active navigation, disconnected controls, and connection guide')
 csrf = token(html)
 code, _, _ = owner.request('dashboard.php', {'csrf': 'bad', 'action': 'power', 'signal': 'start'})
 assert code == 403
@@ -67,13 +78,16 @@ print('PASS: owner login, disconnected state and authenticated CSRF rejection')
 
 password = 'Disposable-test-pass-123'
 for role in ('admin', 'operator', 'viewer'):
-    code, html, _ = owner.request('dashboard.php', {'csrf': csrf, 'action': 'create_user', 'username': 'test_' + role, 'password': password, 'role': role})
-    assert code == 200 and 'Staff account created' in html
+    code, html, url = owner.request('staff.php', {'csrf': csrf, 'action': 'create_user', 'username': 'test_' + role, 'password': password, 'role': role})
+    assert code == 200 and url.endswith('staff.php') and 'Staff account created' in html
     member = Browser()
     code, member_html, url = member.login('test_' + role, password)
     assert code == 200 and url.endswith('dashboard.php')
-    assert 'id="team"' not in member_html
-    assert 'id="command"' not in member_html
+    assert 'href="staff.php"' not in member_html
+    assert 'href="console.php"' not in member_html
+    for private_path in ('staff.php', 'console.php', 'connection.php'):
+        denied_code, _, _ = member.request(private_path)
+        assert denied_code == 403
     member_csrf = token(member_html)
     _, denied, _ = member.request('dashboard.php', {'csrf': member_csrf, 'action': 'command', 'command': 'say forbidden', 'confirm': 'yes'})
     assert 'Only the owner can run console commands' in denied
@@ -83,13 +97,15 @@ for role in ('admin', 'operator', 'viewer'):
         _, denied, _ = member.request('dashboard.php', {'csrf': member_csrf, 'action': 'power', 'signal': 'start', 'confirm': 'yes'})
         assert 'Your role cannot change server power' in denied
     else:
-        assert 'Start server' in member_html
+        _, power_html, _ = member.request('controls.php')
+        assert 'Start server' in power_html
     print('PASS:', role, 'permissions and forged POST rejection')
 
-_, html, _ = owner.request('dashboard.php')
-row = re.search(r'<tr><td>test_viewer</td>.*?</tr>', html, re.S)[0]
+_, html, _ = owner.request('staff.php')
+row = re.search(r'<tr><td>.*?<strong>test_viewer</strong>.*?</tr>', html, re.S)[0]
+row = row[row.rfind('<tr>'):]
 user_id = re.search(r'name="user_id" value="(\d+)"', row)[1]
-_, html, _ = owner.request('dashboard.php', {'csrf': csrf, 'action': 'revoke_user', 'user_id': user_id})
+_, html, _ = owner.request('staff.php', {'csrf': csrf, 'action': 'revoke_user', 'user_id': user_id})
 assert 'Access revoked' in html
 _, _, url = member.request('dashboard.php')
 assert url.endswith('login.php')
