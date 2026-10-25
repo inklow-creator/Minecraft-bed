@@ -58,7 +58,7 @@ return ['database'=>['host'=>'127.0.0.1;port=13307','name'=>'goldcraft_repair_te
     request('controls.php?server=bbbbbbbb')
     code, html, url = request('controls.php',{'csrf':first_csrf,'server':'aaaaaaaa','action':'power','signal':'start','confirm':'yes'})
     assert calls == [('/api/client/servers/aaaaaaaa/power',{'signal':'start'})]
-    assert 'Power request accepted' in html and 'name="server" value="aaaaaaaa"' in html
+    assert 'Request sent.' in html and 'name="server" value="aaaaaaaa"' in html
     print('PASS: a form targets its original server even after another tab switches the session')
     code, _, _ = request('controls.php?server=cccccccc')
     assert code==400 and len(calls)==1
@@ -68,6 +68,15 @@ return ['database'=>['host'=>'127.0.0.1;port=13307','name'=>'goldcraft_repair_te
     _, html, _ = request('activity.php')
     assert 'Alpha [aaaaaaaa]' in html
     print('PASS: audit records identify the target server')
+    code, body, _ = request('panel-live.php?server=bbbbbbbb')
+    payload = json.loads(body)
+    assert code == 200 and payload['state'] == 'running' and payload['resources']['cpu_absolute'] == 12
+    code, _, _ = request('panel-live.php?server=unknown')
+    assert code == 400
+    _, html, _ = request('controls.php?server=aaaaaaaa')
+    assert 'name="server" value="aaaaaaaa"' in html
+    print('PASS: live status validates explicit server and does not switch the selected session')
+
     CONFIG.write_text(config.replace("'allow_http'=>true", "'allow_http'=>false"))
     _, html, _ = request('controls.php')
     assert 'explicitly enabled HTTP' in html and 'disabled' in html

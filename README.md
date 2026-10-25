@@ -70,7 +70,7 @@ Never use an online password-hashing website. Do not upload `tools/` to the publ
 
 ## 4. Upload and sign in
 
-Upload `index.html`, `assets/`, `app/` (including its `.htaccess`), `login.php`, `logout.php`, `dashboard.php`, `controls.php`, `console.php`, `activity.php`, `staff.php`, `connection.php`, and the root `.htaccess` to your website directory. Preserve the real `config.php`. Keep `database/`, `tools/`, `tests/`, Git metadata, README and config examples off the public host. Root and directory deny rules are included as defense in depth for Apache. Do not assume Apache rules protect other web servers.
+Upload `index.html`, `assets/`, `app/` (including its `.htaccess`), `login.php`, `logout.php`, `dashboard.php`, `controls.php`, `console.php`, `activity.php`, `staff.php`, `connection.php`, `panel-live.php`, and the root `.htaccess` to your website directory. Preserve the real `config.php`. Keep `database/`, `tools/`, `tests/`, Git metadata, README and config examples off the public host. Root and directory deny rules are included as defense in depth for Apache. Do not assume Apache rules protect other web servers.
 
 Open `login.php` over **HTTPS**. Non-local HTTP staff requests are rejected. For a reverse proxy, configure your web server to report HTTPS accurately; the application intentionally does not trust arbitrary forwarded headers. PHP sessions expire after 30 minutes of inactivity or 8 hours total. Rechecking the account on every request makes revocation effective on the next request. Login allows at most 10 attempts per source IP per 15 minutes; users behind the same IP share that limit.
 
@@ -90,7 +90,7 @@ HTTPS is the default transport. If the owner explicitly chooses an HTTP-only pan
 
 Your website host must allow outbound HTTPS to the panel, and the panel must accept requests from your website host. Configure any API key IP restriction accordingly. The key stays in PHP on the backend and is never sent to browsers. HTTPS certificate verification remains enabled. MySQL access from this cloud workspace is not assumed; shared hosting may accept it only from its own PHP servers.
 
-The control room fetches real Pterodactyl state, CPU, memory and uptime when opened or refreshed. Power actions are queued by Pterodactyl; an accepted request is not proof the server has finished starting. Console submissions do not stream console output or confirm in-game changes. There is no AI command interpretation, world connector, block selection or automatic undo in this version.
+The control room groups the selected server’s power controls, console and resource cards. Authenticated polling refreshes state, CPU, memory, disk, network and uptime every five seconds, with stale values cleared on connection failure. Power actions are queued by Pterodactyl; an accepted request is not proof the server has finished starting. Owners can read bounded console snapshots through a backend WebSocket relay every twelve seconds. The hosting server must reach the Wings socket; if blocked, the interface provides a direct Pterodactyl link and an explicit unavailable message. The API key and temporary socket token remain on the backend. Console submissions do not confirm in-game changes. There is no AI command interpretation, world connector, block selection or automatic undo in this version.
 
 | Role | Monitor status and activity | Start / stop / restart | Console commands | Create / revoke staff |
 | --- | --- | --- | --- | --- |
@@ -99,7 +99,7 @@ The control room fetches real Pterodactyl state, CPU, memory and uptime when ope
 | Operator | Yes | No | No | No |
 | Viewer | Yes | No | No | No |
 
-Operators currently have monitoring access, reserving a role for future in-game tooling. All current permissions are checked on the server, including POST requests. The owner can create admin/operator/viewer accounts and revoke non-owner accounts. There is no UI for promoting owners or editing roles; owner changes require trusted database administration. Account creation and revocation are audited. Requested and accepted panel operations are separately recorded. Console commands are visible to staff in the activity log: never put secrets into commands. Take world backups in Pterodactyl before destructive commands; this interface does not implement backups or undo.
+Operators currently have monitoring access, reserving a role for future in-game tooling. All current permissions are checked on the server, including POST requests. Owners can create all roles, promote staff to owner, and edit usernames, roles and passwords. A different owner’s account cannot be edited or revoked, including forged requests. An owner can update their own credentials but cannot demote or revoke themselves. Account updates lock the actor and target rows, and credential changes invalidate prior sessions. Creation, edits and revocation are audited without recording passwords. Requested and accepted panel operations are separately recorded. Console commands are visible to staff in the activity log: never put secrets into commands. Take world backups in Pterodactyl before destructive commands; this interface does not implement backups or undo.
 
 ## Development and validation
 
@@ -135,3 +135,7 @@ Setup failures show a fixed diagnostic code without exposing credentials, SQL or
 `Invalid username or password` means the login ran but did not authenticate the account. If you inserted a user manually in phpMyAdmin, `password_hash` must contain the output of PHP `password_hash()` as described above, **never the plaintext password, an MD5/SHA hash, or the literal example placeholder**. Set `active` to `1` and use a valid role. A database connection/setup error is separate from an incorrect account password. Do not send credentials or full config contents when asking for help; the diagnostic code and config location are sufficient to start.
 
 For the disposable integration suite, seed a fresh local database and owner, start PHP as above, then run `TEST_BASE=http://127.0.0.1:8081 TEST_OWNER_USER=TestOwner TEST_OWNER_PASSWORD=... python3 tests/integration.py`. Never point the suite at production: it creates accounts, revokes access and exercises rate limits.
+
+### Delayed power transitions
+
+An accepted power request only confirms delivery. If Starting persists while uptime increases, check the egg’s startup completion marker against the actual console output. If Stop/Restart remains Stopping, check the egg’s stop command against the server software. Correct the egg in Pterodactyl administration; do not mask its state in GoldCraft or automatically force-kill a server.

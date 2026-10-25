@@ -87,9 +87,17 @@ function csrf(): void {
 
 function current_user(): ?array {
     if (empty($_SESSION['user_id'])) return null;
-    $q = db()->prepare('SELECT id, username, role FROM users WHERE id = ? AND active = 1');
+    $q = db()->prepare('SELECT id, username, role, password_hash FROM users WHERE id = ? AND active = 1');
     $q->execute([$_SESSION['user_id']]);
-    return $q->fetch() ?: null;
+    $user = $q->fetch();
+    if (!$user) return null;
+    $version = hash('sha256', $user['username'] . "\0" . $user['role'] . "\0" . $user['password_hash']);
+    if (isset($_SESSION['credential_version']) && !hash_equals($_SESSION['credential_version'], $version)) {
+        unset($_SESSION['user_id'], $_SESSION['credential_version']); return null;
+    }
+    $_SESSION['credential_version'] = $version;
+    unset($user['password_hash']);
+    return $user;
 }
 
 function can(string $role, string $permission): bool {
@@ -141,10 +149,12 @@ function panel_base_url(array $c): string {
     return rtrim($c['url'], '/');
 }
 
-function panel_request(string $method, string $route, ?array $data = null): array {
+function panel_request(string $method, string $route, ?array $data = null, ?string $server = null): array {
     $c = config()['panel'] ?? [];
     if (!panel_ready()) throw new RuntimeException('Pterodactyl connection is not configured.');
-    $ch = curl_init(panel_base_url($c) . '/api/client/servers/' . rawurlencode(panel_server_id()) . $route);
+    $server ??= panel_server_id();
+    if (!isset(panel_servers()[$server])) throw new RuntimeException('Select a configured server.');
+    $ch = curl_init(panel_base_url($c) . '/api/client/servers/' . rawurlencode($server) . $route);
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => $method,
         CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $c['key'], 'Accept: application/json', 'Content-Type: application/json'],
         CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 15, CURLOPT_FOLLOWLOCATION => false,

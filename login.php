@@ -39,13 +39,13 @@ try {
                     } else {
                         $q = $connection->prepare('INSERT INTO login_attempts (ip_hash) VALUES (?)');
                         $q->execute([$ip]);
-                        $q = $connection->prepare('SELECT id, password_hash, active FROM users WHERE username = ?');
+                        $q = $connection->prepare('SELECT id, username, role, password_hash, active FROM users WHERE username = ?');
                         $q->execute([substr($username, 0, 32)]);
                         $user = $q->fetch();
                         $valid = password_verify(substr($password, 0, 72), $user['password_hash'] ?? '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.');
                         if ($valid && $user && $user['active'] && strlen($password) <= 72 && strlen($username) <= 32) {
                             session_regenerate_id(true);
-                            $_SESSION = ['user_id' => $user['id'], 'csrf' => bin2hex(random_bytes(32)), 'created' => time(), 'last_seen' => time()];
+                            $_SESSION = ['user_id' => $user['id'], 'credential_version' => hash('sha256', $user['username'] . "\0" . $user['role'] . "\0" . $user['password_hash']), 'csrf' => bin2hex(random_bytes(32)), 'created' => time(), 'last_seen' => time()];
                         } else {
                             $error = 'Invalid username or password.';
                         }

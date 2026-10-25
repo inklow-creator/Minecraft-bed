@@ -112,12 +112,41 @@ assert url.endswith('login.php')
 print('PASS: revocation invalidates existing session access')
 
 _, html, _ = owner.request('dashboard.php', {'csrf': csrf, 'action': 'create_user', 'username': 'ExtraOwner', 'password': password, 'role': 'owner'})
-assert 'Invalid role' in html
+assert 'Staff account created' in html
+# Owners can grant Owner, but cannot edit or revoke a different owner.
+second = Browser()
+code, second_html, url = second.login('ExtraOwner', password)
+assert code == 200 and url.endswith('dashboard.php')
+second_csrf = token(second_html)
+_, denied, _ = second.request('staff.php', {'csrf':second_csrf,'action':'edit_user','user_id':'1','username':'HijackedOwner','role':'viewer','password':password})
+assert 'Another owner is protected' in denied
+_, denied, _ = second.request('staff.php', {'csrf':second_csrf,'action':'revoke_user','user_id':'1'})
+assert 'Account cannot be revoked' in denied
+_, denied, _ = owner.request('staff.php', {'csrf':csrf,'action':'edit_user','user_id':'1','username':os.environ['TEST_OWNER_USER'],'role':'viewer','password':''})
+assert 'must remain an owner' in denied
+print('PASS: another owner cannot be edited or revoked; self-demotion blocked')
+# Reset a non-owner account, rename it and invalidate its existing session.
+admin = Browser()
+_, _, _ = admin.login('test_admin', password)
+_, team_html, _ = owner.request('staff.php')
+row = re.search(r'<strong>test_admin</strong>.*?</tr>',team_html,re.S)[0]
+admin_id = re.search(r'name="user_id" value="(\d+)"',row)[1]
+_, edited, _ = owner.request('staff.php', {'csrf':csrf,'action':'edit_user','user_id':admin_id,'username':'renamed_admin','role':'operator','password':'Reset-disposable-pass-456'})
+assert 'Account updated' in edited
+_, _, old_url = admin.request('dashboard.php')
+assert old_url.endswith('login.php')
+code, new_html, url = admin.login('renamed_admin','Reset-disposable-pass-456')
+assert code == 200 and url.endswith('dashboard.php') and 'href="staff.php"' not in new_html
+_, edited, _ = owner.request('staff.php', {'csrf':csrf,'action':'edit_user','user_id':admin_id,'username':'renamed_admin','role':'owner','password':''})
+assert 'Account updated' in edited
+_, denied, _ = owner.request('staff.php', {'csrf':csrf,'action':'edit_user','user_id':admin_id,'username':'altered_owner','role':'viewer','password':''})
+assert 'Another owner is protected' in denied
+print('PASS: username/password/role edits invalidate sessions; promoted owners become protected')
 code, _, _ = owner.request('logout.php', {'csrf': csrf})
 assert code == 200
 _, _, url = owner.request('dashboard.php')
 assert url.endswith('login.php')
-print('PASS: owner role escalation blocked and logout clears access')
+print('PASS: owner creation permitted and logout clears access')
 
 failed = Browser()
 code, html, url = failed.login('does_not_exist', 'wrong-password')
