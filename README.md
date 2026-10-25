@@ -84,6 +84,10 @@ In the private config, fill in:
 - `panel.server`: the short server identifier from `/server/IDENTIFIER` in its URL.
 - `panel.key`: a **Client API key**, not an Application API key. Use a dedicated panel account limited to this server with only the necessary permissions.
 
+For multiple servers, add a `panel.servers` map of server identifiers to display names. The workspace shows a server selector, remembers the selection in the session, and binds every power/console submission to the server shown when its form was rendered. Audit entries identify the target server. Unknown identifiers and power/console requests without an explicit configured target are rejected. Existing single-server configs continue to work.
+
+HTTPS is the default transport. If the owner explicitly chooses an HTTP-only panel, set `panel.allow_http` to the boolean `true` in the protected config and use its exact HTTP URL. This sends API traffic unencrypted. It does not relax HTTPS for GoldCraft staff pages or disable certificate validation for HTTPS panel connections. Panel redirects are never followed.
+
 Your website host must allow outbound HTTPS to the panel, and the panel must accept requests from your website host. Configure any API key IP restriction accordingly. The key stays in PHP on the backend and is never sent to browsers. HTTPS certificate verification remains enabled. MySQL access from this cloud workspace is not assumed; shared hosting may accept it only from its own PHP servers.
 
 The control room fetches real Pterodactyl state, CPU, memory and uptime when opened or refreshed. Power actions are queued by Pterodactyl; an accepted request is not proof the server has finished starting. Console submissions do not stream console output or confirm in-game changes. There is no AI command interpretation, world connector, block selection or automatic undo in this version.

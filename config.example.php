@@ -9,8 +9,10 @@ return [
         'password' => '', // Enter privately on your hosting account.
     ],
     'panel' => [
-        'url' => '', // HTTPS Pterodactyl panel URL, without a trailing slash.
+        'url' => '', // HTTPS by default; HTTP requires explicit allow_http below.
         'server' => '', // Short server identifier from its panel URL.
         'key' => '', // Client API key, stored ONLY in this private file.
+        'servers' => [], // Optional identifier => display name map for multiple servers.
+        'allow_http' => false, // Enable only when HTTP transport has been explicitly chosen.
     ],
 ];

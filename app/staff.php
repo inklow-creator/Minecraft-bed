@@ -12,6 +12,15 @@ $pages = [
 if (!isset($staffPage, $pages[$staffPage])) { http_response_code(404); exit; }
 try { $user = current_user(); } catch (Throwable $ex) { header('Location: login.php'); exit; }
 if (!$user) { header('Location: login.php'); exit; }
+$serverChoices = panel_servers();
+if ($_SERVER['REQUEST_METHOD'] === 'POST') csrf();
+$requestedServer = $_SERVER['REQUEST_METHOD'] === 'POST' ? ($_POST['server'] ?? null) : ($_GET['server'] ?? null);
+if ($requestedServer !== null) {
+    if (!is_string($requestedServer) || !isset($serverChoices[$requestedServer])) { http_response_code(400); exit('Select a configured server.'); }
+    $_SESSION['panel_server'] = $requestedServer;
+}
+$selectedServer = panel_server_id();
+$selectedName = $serverChoices[$selectedServer] ?? 'GoldCraft Network';
 $allowed = empty($pages[$staffPage]['permission']) || can($user['role'], $pages[$staffPage]['permission']);
 if (!$allowed) { http_response_code(403); }
 if (!$allowed && $_SERVER['REQUEST_METHOD'] === 'POST') { exit('Your role cannot access this page.'); }
@@ -21,21 +30,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         if ($action === 'power') {
             if (!can($user['role'], 'power')) throw new RuntimeException('Your role cannot change server power.');
+            if (!isset($_POST['server']) || !is_string($_POST['server']) || !isset($serverChoices[$_POST['server']])) throw new RuntimeException('Reload this page and select a configured server before sending an action.');
             $signal = (string)($_POST['signal'] ?? '');
             if (!in_array($signal, ['start', 'stop', 'restart'], true)) throw new RuntimeException('Invalid power action.');
             if (($_POST['confirm'] ?? '') !== 'yes') throw new RuntimeException('Confirm the power action first.');
-            audit($user, 'power_requested', $signal);
+            audit($user, 'power_requested', $selectedName . ' [' . $selectedServer . '] · ' . $signal);
             panel_request('POST', '/power', ['signal' => $signal]);
-            audit($user, 'power_accepted', $signal);
+            audit($user, 'power_accepted', $selectedName . ' [' . $selectedServer . '] · ' . $signal);
             $_SESSION['notice'] = 'Power request accepted by Pterodactyl. Refresh to check the resulting state.';
         } elseif ($action === 'command') {
             if (!can($user['role'], 'command')) throw new RuntimeException('Only the owner can run console commands.');
+            if (!isset($_POST['server']) || !is_string($_POST['server']) || !isset($serverChoices[$_POST['server']])) throw new RuntimeException('Reload this page and select a configured server before sending an action.');
             $command = trim((string)($_POST['command'] ?? ''));
             if (!$command || strlen($command) > 512 || preg_match('/[\x00-\x1f\x7f]/', $command)) throw new RuntimeException('Enter one command, up to 512 bytes.');
             if (($_POST['confirm'] ?? '') !== 'yes') throw new RuntimeException('Confirm the console command first.');
-            audit($user, 'command_requested', $command);
+            audit($user, 'command_requested', $selectedName . ' [' . $selectedServer . '] · ' . $command);
             panel_request('POST', '/command', ['command' => $command]);
-            audit($user, 'command_accepted', $command);
+            audit($user, 'command_accepted', $selectedName . ' [' . $selectedServer . '] · ' . $command);
             $_SESSION['notice'] = 'Command accepted by Pterodactyl. This does not confirm its in-game result.';
         } elseif ($action === 'create_user') {
             if (!can($user['role'], 'users')) throw new RuntimeException('Only the owner can manage accounts.');
@@ -108,20 +119,23 @@ function staff_icon(string $name): string {
     ];
     return '<svg class="gc-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . ($paths[$name] ?? $paths['grid']) . '</svg>';
 }
-function staff_csrf(): void { echo '<input type="hidden" name="csrf" value="' . e($_SESSION['csrf']) . '">'; }
+function staff_csrf(): void {
+    echo '<input type="hidden" name="csrf" value="' . e($_SESSION['csrf']) . '">';
+    if (panel_server_id() !== '') echo '<input type="hidden" name="server" value="' . e(panel_server_id()) . '">';
+}
 function staff_activity(array $logs): void { ?>
 <div class="gc-table-wrap"><table><thead><tr><th>Staff member</th><th>Action</th><th>Details</th><th>Time · UTC</th></tr></thead><tbody>
 <?php foreach ($logs as $log): ?><tr><td><span class="gc-person-dot"><?=e(strtoupper(substr($log['username'] ?? '?', 0, 1)))?></span><?=e($log['username'] ?? 'Unknown')?></td><td><span class="gc-action-label"><?=e(str_replace('_', ' ', $log['action']))?></span></td><td class="gc-log-detail"><?=e($log['details'])?></td><td class="gc-time"><?=e($log['created_at'])?></td></tr><?php endforeach; ?>
 <?php if (!$logs): ?><tr><td colspan="4"><div class="gc-empty">Your story starts here.<small>Staff actions will appear in this log.</small></div></td></tr><?php endif; ?>
 </tbody></table></div><?php }
 ?>
-<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title><?=e($pages[$staffPage]['title'])?> · GoldCraft</title><link rel="stylesheet" href="assets/dashboard.css?v=2"></head>
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title><?=e($pages[$staffPage]['title'])?> · GoldCraft</title><link rel="stylesheet" href="assets/dashboard.css?v=3"></head>
 <body class="gc-workspace"><a class="gc-skip" href="#workspace">Skip to content</a><div class="gc-shell">
 <aside class="gc-sidebar"><a class="gc-brand" href="dashboard.php"><span class="gc-brand-mark">G<span></span></span><span>GoldCraft<small>STAFF WORKSPACE</small></span></a>
-<div class="gc-world"><span class="gc-world-mark"><?=staff_icon('globe')?></span><div><strong>GoldCraft Network</strong><small>Minecraft Bedrock</small></div><span class="gc-live-dot <?=$connected ? 'online' : ''?>"></span></div>
+<div class="gc-world"><span class="gc-world-mark"><?=staff_icon('globe')?></span><div><strong><?=e($selectedName)?></strong><small>Minecraft Bedrock</small></div><span class="gc-live-dot <?=$connected ? 'online' : ''?>"></span></div>
 <p class="gc-nav-label">WORKSPACE</p><nav aria-label="Dashboard navigation"><?php foreach ($pages as $key => $page): if (!empty($page['permission']) && !can($user['role'], $page['permission'])) continue; ?><a href="<?=e($page['href'])?>" <?=$staffPage === $key ? 'aria-current="page"' : ''?>><?=staff_icon($page['icon'])?><span><?=e($page['title'])?></span><?php if ($staffPage === $key): ?><i></i><?php endif; ?></a><?php endforeach; ?></nav>
 <div class="gc-sidebar-bottom"><a class="gc-public-link" href="index.html"><?=staff_icon('globe')?>Public website<?=staff_icon('arrow')?></a><div class="gc-profile"><span class="gc-avatar"><?=e(strtoupper(substr($user['username'], 0, 2)))?></span><div><strong><?=e($user['username'])?></strong><small><?=e(ucfirst($user['role']))?></small></div><form action="logout.php" method="post"><?php staff_csrf(); ?><button title="Sign out" aria-label="Sign out"><?=staff_icon('arrow')?></button></form></div></div></aside>
-<div class="gc-content"><header class="gc-topbar"><div><span>Workspace</span><b>/</b><strong><?=e($pages[$staffPage]['title'])?></strong></div><span class="gc-connection <?=$connectionClass?>"><i></i>Pterodactyl · <?=e($connectionLabel)?></span></header>
+<div class="gc-content"><header class="gc-topbar"><div><span>Workspace</span><b>/</b><strong><?=e($pages[$staffPage]['title'])?></strong></div><?php if ($serverChoices): ?><form class="gc-server-switch" method="get" action="<?=e($pages[$staffPage]['href'])?>"><label for="server-select">Server</label><select id="server-select" name="server" aria-label="Select server"><?php foreach ($serverChoices as $id => $name): ?><option value="<?=e($id)?>" <?=$id === $selectedServer ? 'selected' : ''?>><?=e($name)?></option><?php endforeach; ?></select><button class="gc-switch-button">Switch</button></form><?php endif; ?><span class="gc-connection <?=$connectionClass?>"><i></i>Pterodactyl · <?=e($connectionLabel)?></span></header>
 <main class="gc-main" id="workspace"><header class="gc-page-heading"><div><span class="gc-kicker"><?= $staffPage === 'overview' ? 'WELCOME TO YOUR WORLD' : 'GOLDCRAFT WORKSPACE' ?></span><h1><?=$allowed ? e($pages[$staffPage]['title']) : 'Access restricted'?><span>.</span></h1><p><?=e($pages[$staffPage]['description'])?></p></div><?php if ($allowed && in_array($staffPage, ['overview', 'controls', 'console', 'connection'], true)): ?><a class="gc-button gc-button-secondary" href="<?=e($pages[$staffPage]['href'])?>"><?=staff_icon('refresh')?>Refresh status</a><?php endif; ?></header>
 <?php if ($notice): ?><div class="gc-notice" role="status"><?=staff_icon('shield')?><span><?=e($notice)?></span></div><?php endif; ?><?php if ($error): ?><div class="gc-notice gc-notice-error" role="alert"><?=e($error)?></div><?php endif; ?>
 <?php if (!$allowed): ?><section class="gc-card gc-restricted"><?=staff_icon('shield')?><h2>This page needs additional permissions.</h2><p>Ask the server owner if you need access.</p><a class="gc-button gc-button-primary" href="dashboard.php">Back to overview <?=staff_icon('arrow')?></a></section>
@@ -133,7 +147,7 @@ function staff_activity(array $logs): void { ?>
 <div class="gc-section-title"><h2>Jump back in</h2><span>Less searching. More building.</span></div><div class="gc-quick-grid"><?php foreach (['controls', 'activity', can($user['role'], 'users') ? 'team' : 'overview'] as $key): if ($key === 'overview') continue; $page = $pages[$key]; ?><a class="gc-quick-card" href="<?=e($page['href'])?>"><span><?=staff_icon($page['icon'])?></span><h3><?=e($page['title'])?></h3><p><?=e($page['description'])?></p><?=staff_icon('arrow')?></a><?php endforeach; ?></div>
 <section class="gc-card"><div class="gc-card-heading"><div><h2>Recent activity</h2><p>The latest five actions in your workspace.</p></div><a class="gc-text-link" href="activity.php">View all <?=staff_icon('arrow')?></a></div><?php staff_activity($logs); ?></section>
 <?php elseif ($staffPage === 'controls'): ?>
-<div class="gc-state-strip"><div class="gc-state-emblem"><?=staff_icon('power')?></div><div><span class="gc-eyebrow">GOLDCRAFT NETWORK</span><h2><?=e(ucfirst($state))?></h2></div><span class="gc-pill <?=$connectionClass?>"><?=e($connectionLabel)?></span></div>
+<div class="gc-state-strip"><div class="gc-state-emblem"><?=staff_icon('power')?></div><div><span class="gc-eyebrow"><?=e(strtoupper($selectedName))?></span><h2><?=e(ucfirst($state))?></h2></div><span class="gc-pill <?=$connectionClass?>"><?=e($connectionLabel)?></span></div>
 <?php if (!$connected): ?><div class="gc-notice">Server actions are unavailable until the Pterodactyl connection is working.<?php if (can($user['role'], 'users')): ?> <a href="connection.php">Open connection setup →</a><?php endif; ?></div><?php endif; ?>
 <section class="gc-card"><div class="gc-card-heading"><div><span class="gc-kicker">POWER MANAGEMENT</span><h2>Keep your world running.</h2><p>Choose a power action after checking who is online.</p></div><?=staff_icon('power')?></div>
 <?php if (can($user['role'], 'power')): ?><form method="post"><?php staff_csrf(); ?><input type="hidden" name="action" value="power"><div class="gc-power-grid"><div><span class="gc-power-symbol"><?=staff_icon('power')?></span><h3>Start server</h3><p>Bring your world online and welcome your players.</p><button class="gc-button gc-button-primary" name="signal" value="start" <?=!$connected ? 'disabled' : ''?>>Start server</button></div><div><span class="gc-power-symbol"><?=staff_icon('refresh')?></span><h3>Restart</h3><p>Stop and start the server. Connected players will be disconnected.</p><button class="gc-button gc-button-secondary" name="signal" value="restart" <?=!$connected ? 'disabled' : ''?>>Restart server</button></div><div><span class="gc-power-symbol danger"><?=staff_icon('power')?></span><h3>Stop</h3><p>Take the server offline using a normal shutdown.</p><button class="gc-button gc-button-danger" name="signal" value="stop" <?=!$connected ? 'disabled' : ''?>>Stop server</button></div></div><label class="gc-check"><input type="checkbox" name="confirm" value="yes" required><span>I understand this action can affect connected players.</span></label></form><?php else: ?><div class="gc-empty"><?=staff_icon('shield')?>Your role has monitoring access.<small>Ask the owner if you need power permissions.</small></div><?php endif; ?></section>
@@ -153,6 +167,6 @@ function staff_activity(array $logs): void { ?>
     'server' =&gt; '1a7ce997',
     'key'    =&gt; 'YOUR_CLIENT_API_KEY',
 ],</code></pre><div class="gc-form-footer"><a class="gc-button gc-button-primary" href="connection.php"><?=staff_icon('refresh')?>Verify connection</a><a class="gc-text-link" href="https://docs.pterodactyl.io/v1/api" target="_blank" rel="noopener noreferrer">Pterodactyl API documentation ↗</a></div></section>
-<div><section class="gc-card gc-config-status"><span class="gc-kicker">CONNECTION CHECKLIST</span><h2>Your configuration</h2><?php foreach (['url' => 'Panel URL', 'server' => 'Server identifier', 'key' => 'Client API key'] as $field => $label): ?><div><span><?=e($label)?></span><strong class="<?=empty($panelConfig[$field]) ? '' : 'complete'?>"><?=empty($panelConfig[$field]) ? 'Not set' : 'Added'?></strong></div><?php endforeach; ?><div><span>Live API response</span><strong class="<?=$connected ? 'complete' : ''?>"><?=$connected ? 'Verified' : 'Not verified'?></strong></div><p>The API key is never displayed here or sent to the browser.</p></section><section class="gc-help-card"><?=staff_icon('shield')?><h3>Built for your team</h3><p>GoldCraft roles control who can monitor, change power, run commands or manage staff. The API key stays on the backend.</p></section></div></div>
+<div><section class="gc-card gc-config-status"><span class="gc-kicker">CONNECTION CHECKLIST</span><h2>Your configuration</h2><?php foreach (['url' => 'Panel URL', 'server' => 'Server identifier', 'key' => 'Client API key'] as $field => $label): ?><div><span><?=e($label)?></span><strong class="<?=empty($panelConfig[$field]) ? '' : 'complete'?>"><?=($field === 'server' ? !$serverChoices : empty($panelConfig[$field])) ? 'Not set' : 'Added'?></strong></div><?php endforeach; ?><div><span>Configured servers</span><strong><?=count($serverChoices)?></strong></div><div><span>API transport</span><strong><?=e(strtoupper(parse_url($panelConfig['url'] ?? '', PHP_URL_SCHEME) ?: 'Not set'))?></strong></div><div><span>Live API response</span><strong class="<?=$connected ? 'complete' : ''?>"><?=$connected ? 'Verified' : 'Not verified'?></strong></div><p>The API key is never displayed here or sent to the browser.</p></section><section class="gc-help-card"><?=staff_icon('shield')?><h3>Built for your team</h3><p>GoldCraft roles control who can monitor, change power, run commands or manage staff. The API key stays on the backend.</p></section></div></div>
 <?php endif; ?>
 <footer class="gc-footer"><span><i></i>GOLDCRAFT NETWORK</span><span>YOUR WORLD. YOUR WORKSPACE.</span></footer></main></div></div></body></html>

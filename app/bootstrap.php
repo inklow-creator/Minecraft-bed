@@ -111,19 +111,40 @@ function audit(array $user, string $action, string $details): void {
     $q->execute([$user['id'], $action, $details]);
 }
 
+function panel_servers(): array {
+    $c = config()['panel'] ?? [];
+    $servers = $c['servers'] ?? [];
+    if (!is_array($servers)) return [];
+    $servers = array_filter($servers, fn($name, $id) => is_string($id) && preg_match('/\A[a-zA-Z0-9-]{1,64}\z/', $id) && is_string($name) && $name !== '', ARRAY_FILTER_USE_BOTH);
+    if (!$servers && !empty($c['server']) && is_string($c['server']) && preg_match('/\A[a-zA-Z0-9-]{1,64}\z/', $c['server'])) $servers[$c['server']] = 'GoldCraft';
+    return $servers;
+}
+
+function panel_server_id(): string {
+    $servers = panel_servers();
+    $selected = $_SESSION['panel_server'] ?? (config()['panel']['server'] ?? '');
+    return isset($servers[$selected]) ? $selected : (string)(array_key_first($servers) ?? '');
+}
+
 function panel_ready(): bool {
     $c = config()['panel'] ?? [];
-    return !empty($c['url']) && !empty($c['server']) && !empty($c['key']);
+    return !empty($c['url']) && !empty($c['key']) && panel_server_id() !== '';
+}
+
+function panel_base_url(array $c): string {
+    $u = parse_url($c['url'] ?? '');
+    $scheme = $u['scheme'] ?? '';
+    $allowed = $scheme === 'https' || ($scheme === 'http' && ($c['allow_http'] ?? false) === true);
+    if (!$allowed || empty($u['host']) || isset($u['user']) || isset($u['pass']) || isset($u['query']) || isset($u['fragment'])) {
+        throw new RuntimeException('Panel URL must use HTTPS, or explicitly enabled HTTP in the protected config.');
+    }
+    return rtrim($c['url'], '/');
 }
 
 function panel_request(string $method, string $route, ?array $data = null): array {
     $c = config()['panel'] ?? [];
     if (!panel_ready()) throw new RuntimeException('Pterodactyl connection is not configured.');
-    $u = parse_url($c['url']);
-    if (($u['scheme'] ?? '') !== 'https' || empty($u['host']) || isset($u['user']) || isset($u['pass']) || isset($u['query']) || isset($u['fragment'])) {
-        throw new RuntimeException('Panel URL must be a trusted HTTPS address.');
-    }
-    $ch = curl_init(rtrim($c['url'], '/') . '/api/client/servers/' . rawurlencode($c['server']) . $route);
+    $ch = curl_init(panel_base_url($c) . '/api/client/servers/' . rawurlencode(panel_server_id()) . $route);
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => $method,
         CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $c['key'], 'Accept: application/json', 'Content-Type: application/json'],
         CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 15, CURLOPT_FOLLOWLOCATION => false,
